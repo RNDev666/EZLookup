@@ -1,60 +1,36 @@
-# Notes for AMO reviewers
+# Notes for Firefox Add-ons reviewers
 
-The submitted XPI is built from TypeScript with esbuild. Source is included per AMO's source
-code submission policy.
+The extension is built from TypeScript with esbuild. The full source is included per AMO's source-code submission policy.
 
-## Build environment
+## Build
 
-- Node.js 20 or newer (`node --version`)
-- npm 10 or newer
+Use Node.js 20 or newer and npm 10 or newer:
 
-## Steps to reproduce the submitted XPI
-
-```
+```sh
 npm ci
 npm run build:firefox
 ```
 
-The reviewable, unminified output lands in `dist/firefox/`, which is exactly the contents of the
-submitted package. `npm run package` wraps the same directory into `dist/ezlookup-firefox-<version>.zip` via
-`web-ext build`.
-The build is not minified: `build.mjs` only minifies when `NODE_ENV=production`, which the above
-command does not set.
+The unminified Firefox package output is `dist/firefox/`.
 
-## Source map of the bundle
+## Bundle source map
 
-| Submitted file | Built from |
+| Built file | Source |
 | --- | --- |
 | `background.js` | `src/background.ts`, `src/storage.ts`, `src/favicon.ts`, `src/url.ts` |
 | `options.js` | `src/options.ts`, `src/storage.ts`, `src/favicon.ts`, `src/url.ts` |
-| `options.html` | copied verbatim from `public/` |
-| `icons/icon-*.png` | rasterised from `assets/icon.svg` by `build.mjs` using sharp |
-| `manifest.json` | copied from `manifest.firefox.json` |
+| `options.html` | `public/options.html` |
+| `icons/icon-*.png` | Rasterized from `assets/icon.svg` by `build.mjs` using sharp |
+| `manifest.json` | `manifest.firefox.json` |
 
-## Why `<all_urls>` is an optional permission
+## Optional host permissions and network requests
 
-It is declared under `optional_host_permissions`, never requested at install, and only requested
-at runtime from the options page when the user ticks "Show favicons in the context menu". The
-extension requests only the specific origins the user has configured (e.g.
-`https://www.imdb.com/*`), never `<all_urls>` itself; the broad manifest entry exists because the
-site list is user-defined and unknowable at build time. Unticking the box calls
-`permissions.remove`.
+`<all_urls>` is declared as an optional host permission only and is never requested at installation. The options page requests access for the specific site origin when a user adds a URL, opens that site's icon picker, retries icon discovery, or enables menu favicons for configured sites.
 
-It is used only to fetch `https://<origin>/favicon.ico` for the sites the user has configured, so that the
-EZLookup submenu entries can show each site's icon. Firefox requires menu icons to be
-extension-local or `data:` URLs, so the icon bytes must be fetched and re-encoded rather than
-referenced remotely. When `/favicon.ico` 404s, it falls back to fetching `https://<origin>/`
-itself and reading the `<link rel="icon">` from the returned HTML, since not every site keeps
-its icon at that hardcoded path; the resolved icon URL (still on the same origin) is then
-fetched the same way.
+An explicit icon-discovery attempt fetches the site's homepage and up to three icon URLs. Requests omit cookies. Successful icon candidates and empty results are cached in local extension storage. Context-menu rebuilds and page selection do not trigger network requests. Retry bypasses the browser HTTP cache for a fresh attempt. A linked icon on a separate host can prompt for a separate, specific host permission.
 
-All of this happens in exactly one place — `fetchFaviconDataUrl` in `src/favicon.ts` — which
-is called only from `refreshIconCache` in `src/background.ts`. There are no content scripts, no
-`tabs` permission, no remote code execution, and no network requests other than those favicon
-lookups, all confined to the origin the user configured. Results are cached in `storage.local`
-and pruned when a site is removed.
+There are no content scripts, no remote code, no telemetry, and no analytics. The site list is stored locally; an existing EZerLookup site list in sync storage is migrated once.
 
 ## Data collection
 
 None. `browser_specific_settings.gecko.data_collection_permissions.required` is `["none"]`.
-Nothing is sent anywhere; the site list lives in `storage.sync` (the user's own Firefox account).

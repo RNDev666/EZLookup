@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>EZLookup settings</title>
+    <title>EZerLookup settings</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -55,6 +55,7 @@
         border-radius: 10px;
         padding: 12px;
       }
+      .leading { display: flex; align-items: flex-start; gap: 8px; }
       input {
         width: 100%;
         padding: 8px 10px;
@@ -69,9 +70,11 @@
       input[aria-invalid="true"] { border-color: var(--danger); }
       .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
       .icon {
-        width: 22px;
-        height: 22px;
-        margin-top: 7px;
+        width: 24px;
+        height: 24px;
+        margin: 2px 0 0;
+        padding: 0;
+        border: 0;
         border-radius: 5px;
         display: grid;
         place-items: center;
@@ -82,7 +85,39 @@
         font-weight: 600;
         text-transform: uppercase;
       }
-      .icon img { width: 16px; height: 16px; object-fit: contain; }
+      .icon img { width: 20px; height: 20px; object-fit: contain; }
+      .drag-handle {
+        width: 18px;
+        height: 28px;
+        margin-top: 1px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        cursor: grab;
+        font-size: 17px;
+        line-height: 1;
+        touch-action: none;
+      }
+      .drag-handle:active { cursor: grabbing; }
+      .site.dragging { opacity: .45; }
+      .site.drag-over { border-color: var(--accent); }
+      .icon-choices {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+      }
+      .icon-choices[hidden] { display: none; }
+      .icon-choice { display: grid; place-items: center; width: 36px; height: 36px; padding: 4px; }
+      .icon-choice img { width: 24px; height: 24px; object-fit: contain; }
+      .icon-choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+      .icon-note { color: var(--muted); font-size: 12px; }
+      .icon-retry { padding: 6px 10px; }
       .error { color: var(--danger); font-size: 12.5px; }
       button {
         font: inherit;
@@ -97,16 +132,31 @@
       button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       .remove { padding: 8px 11px; line-height: 1; }
       .remove:hover { border-color: var(--danger); color: var(--danger); }
-      .actions { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
-      .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .actions { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
+      .primary { background: #258a43; border-color: #258a43; color: #fff; }
       .primary:hover { color: #fff; filter: brightness(1.08); }
       .empty { color: var(--muted); padding: 24px 12px; text-align: center; }
-      #status { color: var(--muted); font-size: 13px; margin-left: auto; }
+      #status {
+        margin-left: auto;
+        padding: 2px 8px;
+        border: 1px solid transparent;
+        border-radius: 3px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.4;
+        opacity: 0;
+        transition: opacity 250ms ease;
+      }
+      #status.visible { opacity: 1; }
+      #status.dismissing { transition-duration: 500ms; }
+      #status[data-state="saved"] { border-color: #37b96b; color: #37b96b; }
+      #status[data-state="error"] { color: var(--danger); }
       .toggle {
         display: flex;
         gap: 10px;
         align-items: flex-start;
-        margin-top: 18px;
+        margin: 0 0 18px;
         padding: 12px;
         background: var(--surface);
         border: 1px solid var(--border);
@@ -114,7 +164,7 @@
         cursor: pointer;
         font-size: 14px;
       }
-      .toggle input { width: auto; margin: 2px 0 0; accent-color: var(--accent); }
+      .toggle input { width: auto; margin: 2px 0 0; accent-color: #258a43; }
       .toggle em { display: block; color: var(--muted); font-size: 12.5px; font-style: normal; }
       .link {
         border: none;
@@ -127,12 +177,16 @@
   </head>
   <body>
     <main>
-      <h1>EZLookup</h1>
+      <h1>EZerLookup</h1>
       <p class="sub">
         Select text on any page, right-click, and pick a site. Use <code>%s</code> in the URL
         where the selected text should go.
       </p>
-      <div id="sites"></div>
+      <div class="actions">
+        <button id="add" class="primary" type="button">Add site</button>
+        <button id="reset" class="link" type="button">Clear sites</button>
+        <span id="status" role="status" aria-live="polite"></span>
+      </div>
       <label id="menu-icons-row" class="toggle" hidden>
         <input id="menu-icons" type="checkbox" />
         <span>
@@ -140,11 +194,7 @@
           <em>Firefox only. Asks for permission to read each site's icon.</em>
         </span>
       </label>
-      <div class="actions">
-        <button id="add" class="primary" type="button">Add site</button>
-        <button id="reset" class="link" type="button">Restore defaults</button>
-        <span id="status" role="status" aria-live="polite"></span>
-      </div>
+      <div id="sites"></div>
     </main>
     <script src="options.js"></script>
   </body>

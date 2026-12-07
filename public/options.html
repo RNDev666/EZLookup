@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EZLookup settings</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f7f9;
+        --surface: #ffffff;
+        --border: #e2e5ea;
+        --text: #16181d;
+        --muted: #6b7280;
+        --accent: #3b6ef0;
+        --danger: #d1453b;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #16181d;
+          --surface: #1f2228;
+          --border: #32363e;
+          --text: #e8eaed;
+          --muted: #9aa1ac;
+          --accent: #6f95ff;
+          --danger: #f0736a;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 40px 20px 80px;
+        background: var(--bg);
+        color: var(--text);
+        font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      main { max-width: 720px; margin: 0 auto; }
+      h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.01em; }
+      .sub { margin: 0 0 28px; color: var(--muted); font-size: 14px; }
+      .sub code {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 1px 5px;
+        font-size: 12.5px;
+      }
+      #sites { display: flex; flex-direction: column; gap: 10px; }
+      .site {
+        display: grid;
+        grid-template-columns: auto minmax(120px, 1fr) minmax(200px, 2.2fr) auto;
+        gap: 10px;
+        align-items: start;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+      }
+      input {
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--bg);
+        color: inherit;
+        font: inherit;
+        font-size: 14px;
+      }
+      input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      input[aria-invalid="true"] { border-color: var(--danger); }
+      .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+      .icon {
+        width: 22px;
+        height: 22px;
+        margin-top: 7px;
+        border-radius: 5px;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+      }
+      .icon img { width: 16px; height: 16px; object-fit: contain; }
+      .error { color: var(--danger); font-size: 12.5px; }
+      button {
+        font: inherit;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: inherit;
+        padding: 8px 14px;
+        cursor: pointer;
+      }
+      button:hover { border-color: var(--accent); color: var(--accent); }
+      button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .remove { padding: 8px 11px; line-height: 1; }
+      .remove:hover { border-color: var(--danger); color: var(--danger); }
+      .actions { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+      .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .primary:hover { color: #fff; filter: brightness(1.08); }
+      .empty { color: var(--muted); padding: 24px 12px; text-align: center; }
+      #status { color: var(--muted); font-size: 13px; margin-left: auto; }
+      .toggle {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        margin-top: 18px;
+        padding: 12px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      .toggle input { width: auto; margin: 2px 0 0; accent-color: var(--accent); }
+      .toggle em { display: block; color: var(--muted); font-size: 12.5px; font-style: normal; }
+      .link {
+        border: none;
+        background: none;
+        padding: 0;
+        color: var(--muted);
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>EZLookup</h1>
+      <p class="sub">
+        Select text on any page, right-click, and pick a site. Use <code>%s</code> in the URL
+        where the selected text should go.
+      </p>
+      <div id="sites"></div>
+      <label id="menu-icons-row" class="toggle" hidden>
+        <input id="menu-icons" type="checkbox" />
+        <span>
+          Show favicons in the context menu
+          <em>Firefox only. Asks for permission to read each site's icon.</em>
+        </span>
+      </label>
+      <div class="actions">
+        <button id="add" class="primary" type="button">Add site</button>
+        <button id="reset" class="link" type="button">Restore defaults</button>
+        <span id="status" role="status" aria-live="polite"></span>
+      </div>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -52,7 +52,7 @@ export async function saveSites(sites: Site[]): Promise<void> {
   await api.storage.local.set({ [SITES_KEY]: sites });
 }
 
-/** Creates the initial empty site list and migrates existing EZerLookup settings once. */
+/** Creates the initial empty site list and migrates existing EZLookup settings once. */
 export async function seedDefaultSites(): Promise<void> {
   await migrateSitesToLocal();
   const stored = await api.storage.local.get(SITES_KEY);

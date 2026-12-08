@@ -1,5 +1,5 @@
 {
-  "name": "ezerlookup",
+  "name": "ezlookup",
   "version": "1.2.0",
   "description": "Look up selected text on your favorite sites from the right-click menu.",
   "private": true,
@@ -11,12 +11,12 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/*.test.ts",
     "package": "npm run typecheck && npm test && npm run build && npm run lint && npm run zip:chrome && npm run zip:firefox && npm run package:source",
-    "zip:chrome": "web-ext build --source-dir dist/chrome --artifacts-dir dist --filename ezerlookup-chrome-{version}.zip --overwrite-dest",
-    "zip:firefox": "web-ext build --source-dir dist/firefox --artifacts-dir dist --filename ezerlookup-firefox-{version}.zip --overwrite-dest",
+    "zip:chrome": "web-ext build --source-dir dist/chrome --artifacts-dir dist --filename ezlookup-chrome-{version}.zip --overwrite-dest",
+    "zip:firefox": "web-ext build --source-dir dist/firefox --artifacts-dir dist --filename ezlookup-firefox-{version}.zip --overwrite-dest",
     "lint": "web-ext lint --source-dir dist/firefox",
     "dev:firefox": "npm run build:firefox && web-ext run --source-dir dist/firefox",
     "sign": "npm run build:firefox && web-ext sign --source-dir dist/firefox --artifacts-dir dist --channel unlisted",
-    "package:source": "node -e \"const{execSync}=require('child_process');require('fs').mkdirSync('dist',{recursive:true});require('fs').rmSync('dist/ezerlookup-source.zip',{force:true});execSync('powershell -NoProfile -Command \\\"Compress-Archive -Path src,public,assets,build.mjs,package.json,package-lock.json,tsconfig.json,manifest.firefox.json,manifest.chrome.json,README.md,REVIEWERS.md,LICENSE -DestinationPath dist/ezerlookup-source.zip\\\"',{stdio:'inherit'})\"",
+    "package:source": "node -e \"const{execSync}=require('child_process');require('fs').mkdirSync('dist',{recursive:true});require('fs').rmSync('dist/ezlookup-source.zip',{force:true});execSync('powershell -NoProfile -Command \\\"Compress-Archive -Path src,public,assets,build.mjs,package.json,package-lock.json,tsconfig.json,manifest.firefox.json,manifest.chrome.json,README.md,REVIEWERS.md,LICENSE -DestinationPath dist/ezlookup-source.zip\\\"',{stdio:'inherit'})\"",
     "version": "node scripts/sync-version.mjs"
   },
   "devDependencies": {

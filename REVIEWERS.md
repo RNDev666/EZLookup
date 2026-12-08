@@ -29,7 +29,7 @@ The unminified Firefox package output is `dist/firefox/`.
 
 An explicit icon-discovery attempt fetches the site's homepage and up to three icon URLs. Requests omit cookies. Successful icon candidates and empty results are cached in local extension storage. Context-menu rebuilds and page selection do not trigger network requests. Retry bypasses the browser HTTP cache for a fresh attempt. A linked icon on a separate host can prompt for a separate, specific host permission.
 
-There are no content scripts, no remote code, no telemetry, and no analytics. The site list is stored locally; an existing EZerLookup site list in sync storage is migrated once.
+There are no content scripts, no remote code, no telemetry, and no analytics. The site list is stored locally; an existing EZLookup site list in sync storage is migrated once.
 
 ## Data collection
 

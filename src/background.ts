@@ -13,8 +13,8 @@ import {
 import { fetchFaviconCandidates, originOf } from './favicon.ts';
 import { buildSearchUrl, isValidTemplate } from './url.ts';
 
-const ROOT_MENU_ID = 'ezerlookup-root';
-const SITE_MENU_PREFIX = 'ezerlookup-site:';
+const ROOT_MENU_ID = 'ezlookup-root';
+const SITE_MENU_PREFIX = 'ezlookup-site:';
 const iconFetches = new Map<string, Promise<{ count: number; missingOrigins: string[] }>>();
 
 type MenuProps = chrome.contextMenus.CreateProperties & { icons?: Record<number, string> };
@@ -62,7 +62,7 @@ async function rebuildMenus(): Promise<void> {
 
   const showIcons = SUPPORTS_MENU_ICONS && (await getMenuIconsEnabled());
   const cache = showIcons ? await loadIconCache() : {};
-  createMenu({ id: ROOT_MENU_ID, title: 'EZerLookup', contexts: ['selection'] });
+  createMenu({ id: ROOT_MENU_ID, title: 'EZLookup', contexts: ['selection'] });
 
   for (const site of sites) {
     const candidates = cache[originOf(site.url) ?? ''] ?? [];

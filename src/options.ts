@@ -287,7 +287,7 @@ function render(): void {
   if (!sites.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
-    empty.textContent = 'No sites yet. Add one to get an EZerLookup entry in your context menu.';
+    empty.textContent = 'No sites yet. Add one to get an EZLookup entry in your context menu.';
     list.append(empty);
     return;
   }

@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "EZerLookup",
+  "name": "EZLookup",
   "version": "1.2.0",
   "description": "Look up selected text on your favorite sites from the right-click menu.",
   "icons": {
@@ -22,6 +22,6 @@
     "open_in_tab": true
   },
   "action": {
-    "default_title": "EZerLookup settings"
+    "default_title": "EZLookup settings"
   }
 }

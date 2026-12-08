@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 140" width="470" height="140">
-  <g transform="translate(6 6)"><defs><clipPath id="lens"><circle cx="56" cy="56" r="24"/></clipPath></defs>
-  <rect x="5" y="5" width="118" height="118" rx="24" fill="#18181B" />
-  <g clip-path="url(#lens)"><rect x="24" y="48" width="64" height="15" fill="#E9A93B" transform="rotate(-8 56 56)"/></g>
-  <circle cx="56" cy="56" r="29" fill="none" stroke="#FAFAFA" stroke-width="9"/>
-  <line x1="78" y1="78" x2="99" y2="99" stroke="#FAFAFA" stroke-width="12" stroke-linecap="round"/></g>
-  <text x="158" y="89" font-family="Inter" font-size="54" font-weight="600" letter-spacing="-1.5" fill="#18181B"><tspan fill="#C98A1F">EZ</tspan>Lookup</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 112" width="460" height="112" role="img" aria-label="EZLookup">
+  <g transform="translate(8 8) scale(3.0)">
+    <rect width="32" height="32" rx="7" fill="#17191e"/>
+    <circle cx="13.2" cy="13.2" r="8.1" fill="none" stroke="#f1f3f5" stroke-width="3"/>
+    <path d="m19.2 19.2 7.1 7.1" fill="none" stroke="#f1f3f5" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M13.2 9.2v8M9.2 13.2h8" fill="none" stroke="#39c66b" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+  <text x="119" y="72" font-family="Inter, Arial, sans-serif" font-size="54" font-weight="600" letter-spacing="-1.5" fill="#18181b">EZLookup</text>
+</svg>

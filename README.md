@@ -1,74 +1,36 @@
 # EZLookup
 
-Select text on any page, right-click, and look it up on the sites you configured.
+EZLookup is a community modification of [EZLookup by RNDev](https://github.com/RNDev666/EZLookup). It keeps the selection context-menu workflow and settings-page style, with URL cleanup, drag reordering, favicon selection, and a magnifying-glass icon.
+
+## Features
+
+- Select text in a page, right-click, and choose a site from the EZLookup submenu.
+- The site list starts empty. New sites are inserted at the top; drag rows to reorder them.
+- Paste a search URL into a new row. EZLookup suggests a name and normalizes the search placeholder while preserving unrelated query parameters. Existing rows are not rewritten.
+- Choose from up to three distinct favicon candidates when available. Click the chosen icon again to reopen the picker.
+- The Firefox context menu can show the chosen favicon. Favicon discovery runs only after adding a new site, opening its icon picker, or pressing Retry. It omits cookies, makes at most one homepage and three icon requests per discovery attempt, and caches successful and empty results.
+- Site entries are stored in local extension storage; an existing EZLookup site list in sync storage is migrated once.
+- Saved changes show a thin green outlined indicator.
 
 ## Build
 
-```
-npm install
-npm run build
-```
+Use Node.js 20 or newer and npm 10 or newer:
 
-Outputs `dist/chrome/` and `dist/firefox/`.
-
-## Load it
-
-- **Chrome** â€” `chrome://extensions` â†’ enable Developer mode â†’ *Load unpacked* â†’ `dist/chrome`
-- **Firefox** â€” `about:debugging#/runtime/this-firefox` â†’ *Load Temporary Add-on* â†’ `dist/firefox/manifest.json`
-
-## Configure
-
-Click the toolbar button (or the extension's Options) to manage your site list. Each entry is a
-name and a search URL where `%s` is replaced by the selected text:
-
-```
-https://www.imdb.com/find/?q=%s
+```sh
+npm ci
+npm run build:firefox
 ```
 
-A URL with no `%s` gets the text appended, so you can paste a search URL straight from the
-address bar. Changes save as you type and the context menu rebuilds immediately. The list syncs
-across signed-in browsers via `storage.sync`.
+The built Firefox extension is written to `dist/firefox`. To build the Chrome version, run `npm run build:chrome`; Chrome does not support per-item context-menu favicons.
 
-## Favicons
+## Load locally in Firefox
 
-The options list shows each site's own `/favicon.ico`, loaded directly as an image — no extra
-permission, no third-party icon service.
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Select **Load Temporary Add-on…** and choose `dist/firefox/manifest.json`.
+3. Open the Extensions menu and select EZLookup to open its settings.
 
-**Firefox only:** the *Show favicons in the context menu* toggle also puts them on the menu
-entries. Chrome's `contextMenus` API has no per-item icon at all, so the toggle is hidden there.
+Temporary add-ons are removed when Firefox restarts. For persistent installation, the extension must be signed by Mozilla Add-ons.
 
-Firefox requires menu icons to be extension-local or `data:` URLs — remote URLs are rejected, to
-stop the menu from pinging the network. So enabling the toggle asks for permission to read the
-favicon of each configured origin, then caches the bytes as data URLs in `storage.local` (pruned
-when you remove a site). If `/favicon.ico` 404s, it falls back to fetching the site's homepage and
-reading its `<link rel="icon">` instead, since not every site keeps its icon at the hardcoded
-path. If neither resolves, that entry renders without an icon. The options list also switches to
-the cached icon once it's fetched, so the preview benefits from the same fallback.
+## License and attribution
 
-## Develop
-
-```
-npm run typecheck
-npm test
-npm run lint        # web-ext lint on the Firefox build
-npm run package     # check, build and zip both stores' uploads into dist/
-```
-
-## Release
-
-```
-npm version patch   # or minor / major; also updates both manifests
-npm run package
-```
-
-`npm run package` runs the typecheck, tests and `web-ext lint`, then writes:
-
-- `dist/ezlookup-chrome-<version>.zip` — upload to the Chrome Web Store
-- `dist/ezlookup-firefox-<version>.zip` — upload to addons.mozilla.org
-- `dist/ezlookup-source.zip` — source code for the AMO review
-
-The build stops if a manifest's version doesn't match `package.json`.
-
-## Licence
-
-[MPL-2.0](LICENSE)
+EZLookup is a fork of EZLookup by RNDev and is distributed under the Mozilla Public License 2.0 (MPL-2.0). The upstream repository is [RNDev666/EZLookup](https://github.com/RNDev666/EZLookup). See [LICENSE](LICENSE) for the license terms.

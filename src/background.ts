@@ -4,23 +4,21 @@ import {
   loadSites,
   getMenuIconsEnabled,
   onSettingsChanged,
+  onIconCacheChanged,
   saveIconCache,
   seedDefaultSites,
   SUPPORTS_MENU_ICONS,
   type Site,
 } from './storage.ts';
-import { fetchFaviconDataUrl, originOf } from './favicon.ts';
+import { fetchFaviconCandidates, originOf } from './favicon.ts';
 import { buildSearchUrl, isValidTemplate } from './url.ts';
 
 const ROOT_MENU_ID = 'ezlookup-root';
 const SITE_MENU_PREFIX = 'ezlookup-site:';
+const iconFetches = new Map<string, Promise<{ count: number; missingOrigins: string[] }>>();
 
 type MenuProps = chrome.contextMenus.CreateProperties & { icons?: Record<number, string> };
 
-/**
- * Creates a menu item, retrying without the icon if the browser rejects it. Menu icons
- * are Firefox-only and submenu-only, so this keeps a rejection from losing the entry.
- */
 function createMenu(props: MenuProps) {
   api.contextMenus.create(props, () => {
     if (!api.runtime.lastError || !props.icons) return;
@@ -29,43 +27,53 @@ function createMenu(props: MenuProps) {
   });
 }
 
-/** Fills in favicons for origins we don't have yet. Silently skips ones we can't fetch. */
-async function refreshIconCache(sites: Site[]): Promise<Record<string, string>> {
-  const cache = await loadIconCache();
-  const origins = new Set(sites.map((site) => originOf(site.url)).filter((o) => o !== null));
+function fetchAndSaveIconCandidates(origin: string, force = false) {
+  try {
+    const parsed = new URL(origin);
+    if (!/^https?:$/.test(parsed.protocol) || parsed.origin !== origin) {
+      return Promise.resolve({ count: 0, missingOrigins: [] });
+    }
+    const existing = iconFetches.get(origin);
+    if (existing) return existing;
 
-  const missing = [...origins].filter((origin) => !(origin in cache));
-  const fetched = await Promise.all(missing.map(fetchFaviconDataUrl));
-  missing.forEach((origin, index) => {
-    const dataUrl = fetched[index];
-    if (dataUrl) cache[origin] = dataUrl;
-  });
-
-  // Drop icons for origins that are no longer configured.
-  const pruned = Object.fromEntries(Object.entries(cache).filter(([o]) => origins.has(o)));
-  await saveIconCache(pruned);
-  return pruned;
+    const task = (async () => {
+      const cache = await loadIconCache();
+      if (!force && Object.hasOwn(cache, origin)) {
+        return { count: cache[origin]?.length ?? 0, missingOrigins: [] };
+      }
+      const result = await fetchFaviconCandidates(origin, force);
+      cache[origin] = result.icons;
+      await saveIconCache(cache);
+      return { count: result.icons.length, missingOrigins: result.missingOrigins };
+    })().catch(() => ({ count: 0, missingOrigins: [] })).finally(() => {
+      if (iconFetches.get(origin) === task) iconFetches.delete(origin);
+    });
+    iconFetches.set(origin, task);
+    return task;
+  } catch {
+    return Promise.resolve({ count: 0, missingOrigins: [] });
+  }
 }
 
 async function rebuildMenus(): Promise<void> {
   await api.contextMenus.removeAll();
-
-  const sites = (await loadSites()).filter((site) => site.name && isValidTemplate(site.url));
+  const sites = (await loadSites()).filter((site) => site.name.trim() && isValidTemplate(site.url));
   if (sites.length === 0) return;
 
   const showIcons = SUPPORTS_MENU_ICONS && (await getMenuIconsEnabled());
-  const icons = showIcons ? await refreshIconCache(sites) : {};
-
+  const cache = showIcons ? await loadIconCache() : {};
   createMenu({ id: ROOT_MENU_ID, title: 'EZLookup', contexts: ['selection'] });
 
   for (const site of sites) {
-    const dataUrl = icons[originOf(site.url) ?? ''];
+    const candidates = cache[originOf(site.url) ?? ''] ?? [];
+    const index = Math.min(Number(site.iconIndex) || 0, Math.max(0, candidates.length - 1));
+    const dataUrl = candidates[index];
     createMenu({
       id: SITE_MENU_PREFIX + site.id,
       parentId: ROOT_MENU_ID,
       title: site.name,
       contexts: ['selection'],
-      ...(dataUrl ? { icons: { 16: dataUrl } } : {}),
+      ...(showIcons && dataUrl ? { icons: { 16: dataUrl } } : {}),
     });
   }
 }
@@ -73,10 +81,8 @@ async function rebuildMenus(): Promise<void> {
 async function openLookup(siteId: string, selection: string, sourceTab?: chrome.tabs.Tab) {
   const site = (await loadSites()).find((candidate: Site) => candidate.id === siteId);
   if (!site) return;
-
   await api.tabs.create({
     url: buildSearchUrl(site.url, selection),
-    // Open immediately to the right of the tab the lookup came from.
     index: sourceTab?.index === undefined ? undefined : sourceTab.index + 1,
     openerTabId: sourceTab?.id,
   });
@@ -88,16 +94,20 @@ api.contextMenus.onClicked.addListener((info, tab) => {
   void openLookup(id.slice(SITE_MENU_PREFIX.length), info.selectionText, tab);
 });
 
-api.action.onClicked.addListener(() => api.runtime.openOptionsPage());
+api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type !== 'fetch-icon-candidates' || typeof message.origin !== 'string') return;
+  void fetchAndSaveIconCandidates(message.origin, message.force === true).then(sendResponse);
+  return true;
+});
 
+api.action.onClicked.addListener(() => api.runtime.openOptionsPage());
 api.runtime.onInstalled.addListener(async () => {
   await seedDefaultSites();
   await rebuildMenus();
 });
-
-// Chrome tears the service worker down between events; rebuild on every start.
 api.runtime.onStartup.addListener(() => void rebuildMenus());
 api.permissions.onAdded.addListener(() => void rebuildMenus());
 onSettingsChanged(() => void rebuildMenus());
+onIconCacheChanged(() => void rebuildMenus());
 
-void rebuildMenus();
+void seedDefaultSites().then(rebuildMenus);

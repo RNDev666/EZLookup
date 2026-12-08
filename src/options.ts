@@ -11,8 +11,8 @@ import {
   SUPPORTS_MENU_ICONS,
   type Site,
 } from './storage.ts';
-import { faviconImageUrl, originOf, originPermission } from './favicon.ts';
-import { isValidTemplate } from './url.ts';
+import { originOf, originPermission, MAX_ICON_CANDIDATES } from './favicon.ts';
+import { isValidTemplate, normalizeNewUrl } from './url.ts';
 
 const list = document.getElementById('sites') as HTMLDivElement;
 const status = document.getElementById('status') as HTMLSpanElement;
@@ -20,87 +20,271 @@ const iconsRow = document.getElementById('menu-icons-row') as HTMLLabelElement;
 const iconsToggle = document.getElementById('menu-icons') as HTMLInputElement;
 
 let sites: Site[] = [];
-/** Favicons already fetched for the menu (Firefox only). Reused here so the preview can
- *  show a site's real icon even when it doesn't live at `/favicon.ico`. */
-let iconCache: Record<string, string> = {};
+let iconCache: Record<string, string[]> = {};
+const pendingIconOrigins: Record<string, string[]> = {};
+const newSiteIds = new Set<string>();
+const iconFetchRequests = new Set<string>();
+let persistQueue = Promise.resolve();
+let statusSequence = 0;
 
 function showStatus(message: string) {
+  const sequence = ++statusSequence;
   status.textContent = message;
-  setTimeout(() => (status.textContent = ''), 1500);
+  status.dataset.state = message === 'Saved' ? 'saved' : 'error';
+  status.classList.remove('dismissing');
+  status.classList.add('visible');
+  setTimeout(() => {
+    if (sequence !== statusSequence) return;
+    status.classList.add('dismissing');
+    status.classList.remove('visible');
+    setTimeout(() => {
+      if (sequence !== statusSequence) return;
+      status.textContent = '';
+      status.classList.remove('dismissing');
+      delete status.dataset.state;
+    }, 500);
+  }, 2250);
 }
 
-async function persist() {
-  await saveSites(sites);
-  if (iconsToggle.checked) void requestSitePermissions();
-  showStatus('Saved');
+function persist(): Promise<void> {
+  const snapshot = sites.map((site) => ({ ...site }));
+  persistQueue = persistQueue.then(async () => {
+    await saveSites(snapshot);
+    showStatus('Saved');
+  }).catch(() => showStatus('Could not save settings'));
+  return persistQueue;
 }
 
-/** Host permission for each configured origin, so the background can fetch its favicon. */
+function requestIconDiscovery(origin: string | null, force = false): void {
+  if (!SUPPORTS_MENU_ICONS || !origin) return;
+  if (Object.hasOwn(iconCache, origin) && !force) return;
+  if (iconFetchRequests.has(origin)) return;
+
+  iconFetchRequests.add(origin);
+  let permissionRequest: Promise<boolean>;
+  try {
+    permissionRequest = api.permissions.request({ origins: [originPermission(origin)] });
+  } catch {
+    iconFetchRequests.delete(origin);
+    showStatus('Could not request icon permission');
+    setTimeout(renderPreservingFocus, 0);
+    return;
+  }
+  void permissionRequest.then(async (granted) => {
+    if (!granted) {
+      showStatus('Icon permission denied');
+      return;
+    }
+    const result = await api.runtime.sendMessage({ type: 'fetch-icon-candidates', origin, force });
+    if (Array.isArray(result?.missingOrigins) && result.missingOrigins.length) {
+      pendingIconOrigins[origin] = result.missingOrigins;
+    } else {
+      delete pendingIconOrigins[origin];
+    }
+    setTimeout(renderPreservingFocus, 0);
+  }).catch(() => showStatus('Could not fetch site icon'))
+    .finally(() => {
+      iconFetchRequests.delete(origin);
+      setTimeout(renderPreservingFocus, 0);
+    });
+}
+
 function sitePermissions(): chrome.permissions.Permissions {
   const origins = sites
     .map((site) => originOf(site.url))
-    .filter((origin) => origin !== null)
+    .filter((origin): origin is string => origin !== null)
     .map(originPermission);
   return { origins: [...new Set(origins)] };
 }
 
 async function requestSitePermissions(): Promise<boolean> {
   const permissions = sitePermissions();
-  if (permissions.origins?.length === 0) return true;
+  if (!permissions.origins?.length) return true;
   return api.permissions.request(permissions);
 }
 
-function field(label: string, value: string, placeholder: string): HTMLDivElement {
+function suggestName(url: string): string {
+  try {
+    const labels = new URL(url.replaceAll('%s', 'search')).hostname
+      .toLowerCase().replace(/^www\d*\./, '').split('.').filter(Boolean);
+    if (!labels.length) return '';
+    const lastTwo = labels.slice(-2).join('.');
+    const suffixes = new Set([
+      'co.uk', 'org.uk', 'ac.uk', 'com.au', 'net.au', 'co.nz', 'co.jp', 'com.br', 'com.mx', 'co.in',
+    ]);
+    const label = labels[Math.max(0, labels.length - (suffixes.has(lastTwo) ? 3 : 2))];
+    if (!label) return '';
+    return label.replace(/[-_]+/g, ' ').replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
+  } catch {
+    return '';
+  }
+}
+
+function field(label: string, value: string, placeholder: string) {
   const wrapper = document.createElement('div');
   wrapper.className = 'field';
-
   const input = document.createElement('input');
   input.type = 'text';
   input.value = value;
   input.placeholder = placeholder;
   input.setAttribute('aria-label', label);
-
   const error = document.createElement('span');
   error.className = 'error';
-
   wrapper.append(input, error);
-  return wrapper;
+  return { wrapper, input, error };
 }
 
-const inputOf = (wrapper: HTMLDivElement) => wrapper.querySelector('input') as HTMLInputElement;
-const errorOf = (wrapper: HTMLDivElement) => wrapper.querySelector('.error') as HTMLSpanElement;
+function candidatesFor(site: Site): string[] {
+  return iconCache[originOf(site.url) ?? ''] ?? [];
+}
 
-/**
- * Loads the site's favicon, falling back to a letter tile when there isn't one. Prefers the
- * cached icon (already resolved via its `<link rel="icon">` if `/favicon.ico` 404s) over the
- * raw `/favicon.ico` guess.
- */
-function renderIcon(container: HTMLElement, site: Site) {
-  const letter = (site.name.trim()[0] ?? '?').toUpperCase();
-  container.replaceChildren(letter);
+function sendIconMessage(origin: string): void {
+  iconFetchRequests.add(origin);
+  renderPreservingFocus();
+  void api.runtime.sendMessage({ type: 'fetch-icon-candidates', origin, force: true })
+    .then((result) => {
+      if (Array.isArray(result?.missingOrigins) && result.missingOrigins.length) {
+        pendingIconOrigins[origin] = result.missingOrigins;
+      } else {
+        delete pendingIconOrigins[origin];
+      }
+    })
+    .catch(() => showStatus('Could not fetch site icon'))
+    .finally(() => {
+      iconFetchRequests.delete(origin);
+      renderPreservingFocus();
+    });
+}
 
-  const cached = iconCache[originOf(site.url) ?? ''];
-  if (cached) {
-    const img = document.createElement('img');
-    img.alt = '';
-    img.src = cached;
-    container.replaceChildren(img);
-    return;
+function addMissingIconPermissionButton(choices: HTMLDivElement, origin: string, missing: string[]) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'icon-retry';
+  button.textContent = 'Allow icon host access';
+  button.addEventListener('click', () => {
+    void api.permissions.request({ origins: missing.map(originPermission) }).then((granted) => {
+      if (!granted) {
+        showStatus('Icon permission denied');
+        return;
+      }
+      delete pendingIconOrigins[origin];
+      sendIconMessage(origin);
+    }).catch(() => showStatus('Could not request icon permission'));
+  });
+  choices.append(button);
+}
+
+function makeIcon(site: Site): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'icon';
+  button.setAttribute('aria-label', `Choose icon for ${site.name || 'site'}`);
+  button.title = 'Choose favicon';
+  button.textContent = (site.name.trim()[0] ?? '?').toUpperCase();
+  const candidates = candidatesFor(site);
+  const index = Math.min(Number(site.iconIndex) || 0, Math.max(0, candidates.length - 1));
+  if (candidates[index]) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = candidates[index];
+    button.replaceChildren(image);
+  }
+  return button;
+}
+
+function makeIconChoices(site: Site): HTMLDivElement {
+  const choices = document.createElement('div');
+  choices.className = 'icon-choices';
+  choices.setAttribute('role', 'group');
+  choices.setAttribute('aria-label', `Available icons for ${site.name || 'site'}`);
+  const origin = originOf(site.url);
+  const candidates = candidatesFor(site).slice(0, MAX_ICON_CANDIDATES);
+  const missing = pendingIconOrigins[origin ?? ''] ?? [];
+  const fetching = origin !== null && iconFetchRequests.has(origin);
+  const attempted = origin !== null && Object.hasOwn(iconCache, origin);
+
+  if (candidates.length < 2) {
+    const note = document.createElement('span');
+    note.className = 'icon-note';
+    note.textContent = candidates.length
+      ? 'Only one site icon was found.'
+      : missing.length
+        ? 'The site lists icons hosted on another domain.'
+        : fetching
+          ? 'Fetching icon choices…'
+          : attempted
+            ? 'No icons were found.'
+            : 'Icon choices have not been fetched yet.';
+    choices.append(note);
+    if (missing.length && origin) {
+      addMissingIconPermissionButton(choices, origin, missing);
+    } else if (attempted && !fetching && origin) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'icon-retry';
+      retry.textContent = 'Retry';
+      retry.addEventListener('click', () => requestIconDiscovery(origin, true));
+      choices.append(retry);
+    }
+    return choices;
   }
 
-  const src = faviconImageUrl(site.url);
-  if (!src) return;
-
-  const img = document.createElement('img');
-  img.alt = '';
-  img.addEventListener('load', () => container.replaceChildren(img));
-  img.src = src;
+  candidates.forEach((src, index) => {
+    const choice = document.createElement('button');
+    choice.type = 'button';
+    choice.className = 'icon-choice';
+    choice.title = `Use icon ${index + 1}`;
+    choice.setAttribute('aria-label', `Use icon ${index + 1}`);
+    choice.setAttribute('aria-pressed', String((Number(site.iconIndex) || 0) === index));
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = src;
+    choice.append(image);
+    choice.addEventListener('click', () => {
+      site.iconIndex = index;
+      render();
+      void persist();
+    });
+    choices.append(choice);
+  });
+  if (missing.length && origin) {
+    const note = document.createElement('span');
+    note.className = 'icon-note';
+    note.textContent = 'More icons are hosted on another domain.';
+    choices.append(note);
+    addMissingIconPermissionButton(choices, origin, missing);
+  }
+  return choices;
 }
 
-function render() {
-  list.replaceChildren();
+function updateFocusAndPickersAfterRender(
+  activeSiteId: string | undefined,
+  ariaLabel: string | null,
+  start: number | null,
+  end: number | null,
+  openPickers: Set<string>,
+) {
+  for (const row of Array.from(list.querySelectorAll<HTMLDivElement>('.site'))) {
+    if (openPickers.has(row.dataset.siteId ?? '')) {
+      const picker = row.querySelector<HTMLDivElement>('.icon-choices');
+      if (picker) picker.hidden = false;
+    }
+  }
+  if (!activeSiteId || !ariaLabel) return;
+  const row = Array.from(list.querySelectorAll<HTMLDivElement>('.site'))
+    .find((candidate) => candidate.dataset.siteId === activeSiteId);
+  const target = Array.from(row?.querySelectorAll<HTMLElement>('input, button') ?? [])
+    .find((candidate) => candidate.getAttribute('aria-label') === ariaLabel);
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  if (target instanceof HTMLInputElement && start !== null && end !== null) {
+    try { target.setSelectionRange(start, end); } catch { /* Ignore unsupported selections. */ }
+  }
+}
 
-  if (sites.length === 0) {
+function render(): void {
+  list.replaceChildren();
+  if (!sites.length) {
     const empty = document.createElement('p');
     empty.className = 'empty';
     empty.textContent = 'No sites yet. Add one to get an EZLookup entry in your context menu.';
@@ -111,27 +295,92 @@ function render() {
   for (const site of sites) {
     const row = document.createElement('div');
     row.className = 'site';
+    row.dataset.siteId = site.id;
 
-    const icon = document.createElement('span');
-    icon.className = 'icon';
-    icon.setAttribute('aria-hidden', 'true');
-    renderIcon(icon, site);
+    const leading = document.createElement('div');
+    leading.className = 'leading';
+    const drag = document.createElement('button');
+    drag.type = 'button';
+    drag.className = 'drag-handle';
+    drag.draggable = true;
+    drag.textContent = '⋮⋮';
+    drag.title = 'Drag to reorder';
+    drag.setAttribute('aria-label', `Drag to reorder ${site.name || 'site'}`);
+
+    const icon = makeIcon(site);
+    const choices = makeIconChoices(site);
+    choices.hidden = true;
+    icon.addEventListener('click', () => {
+      choices.hidden = !choices.hidden;
+      if (!choices.hidden) requestIconDiscovery(originOf(site.url));
+    });
+    leading.append(drag, icon);
 
     const name = field('Site name', site.name, 'IMDb');
-    inputOf(name).addEventListener('input', (event) => {
+    const url = field('Search URL', site.url, 'https://www.imdb.com/find/?q=%s');
+    const refreshIcon = () => {
+      const nextIcon = makeIcon(site);
+      icon.replaceChildren(...Array.from(nextIcon.childNodes));
+      if (!candidatesFor(site).length) icon.textContent = (site.name.trim()[0] ?? '?').toUpperCase();
+      icon.setAttribute('aria-label', `Choose icon for ${site.name || 'site'}`);
+      icon.title = `Choose favicon for ${site.name || 'site'}`;
+    };
+    const suggestNameForNewEntry = () => {
+      if (!newSiteIds.has(site.id) || (site.autoName === false && site.name.trim()) || !isValidTemplate(site.url)) return;
+      const suggested = suggestName(site.url);
+      if (!suggested) return;
+      site.name = suggested;
+      name.input.value = suggested;
+      icon.setAttribute('aria-label', `Choose icon for ${suggested}`);
+      icon.title = `Choose favicon for ${suggested}`;
+    };
+    const updateUrlValidation = () => {
+      const invalid = url.input.value !== '' && !isValidTemplate(url.input.value);
+      url.error.textContent = invalid ? 'Needs to be a full http(s) URL.' : '';
+      url.input.setAttribute('aria-invalid', String(invalid));
+    };
+
+    name.input.addEventListener('input', (event) => {
       site.name = (event.target as HTMLInputElement).value;
-      renderIcon(icon, site);
+      if (newSiteIds.has(site.id)) site.autoName = false;
+      icon.setAttribute('aria-label', `Choose icon for ${site.name || 'site'}`);
+      icon.title = `Choose favicon for ${site.name || 'site'}`;
+      if (!candidatesFor(site).length) icon.textContent = (site.name.trim()[0] ?? '?').toUpperCase();
       void persist();
     });
 
-    const url = field('Search URL', site.url, 'https://www.imdb.com/find/?q=%s');
-    inputOf(url).addEventListener('input', (event) => {
-      const input = event.target as HTMLInputElement;
-      const invalid = input.value !== '' && !isValidTemplate(input.value);
-      errorOf(url).textContent = invalid ? 'Needs to be a full http(s) URL.' : '';
-      input.setAttribute('aria-invalid', String(invalid));
-      site.url = input.value;
-      renderIcon(icon, site);
+    url.input.addEventListener('input', (event) => {
+      site.url = (event.target as HTMLInputElement).value;
+      updateUrlValidation();
+      suggestNameForNewEntry();
+      refreshIcon();
+      void persist();
+    });
+
+    url.input.addEventListener('paste', (event) => {
+      if (!newSiteIds.has(site.id)) return;
+      const pasted = event.clipboardData?.getData('text/plain')?.trim();
+      if (pasted) requestIconDiscovery(originOf(normalizeNewUrl(pasted)));
+      setTimeout(() => {
+        if (!newSiteIds.has(site.id) || !url.input.value) return;
+        site.url = normalizeNewUrl(url.input.value.trim());
+        url.input.value = site.url;
+        updateUrlValidation();
+        suggestNameForNewEntry();
+        refreshIcon();
+        void persist();
+      }, 0);
+    });
+
+    url.input.addEventListener('blur', () => {
+      if (!newSiteIds.has(site.id) || !site.url) return;
+      site.url = normalizeNewUrl(site.url.trim());
+      url.input.value = site.url;
+      suggestNameForNewEntry();
+      updateUrlValidation();
+      requestIconDiscovery(originOf(site.url));
+      newSiteIds.delete(site.id);
+      render();
       void persist();
     });
 
@@ -143,24 +392,78 @@ function render() {
     remove.setAttribute('aria-label', `Remove ${site.name || 'site'}`);
     remove.addEventListener('click', () => {
       sites = sites.filter((candidate) => candidate.id !== site.id);
+      newSiteIds.delete(site.id);
       render();
       void persist();
     });
 
-    row.append(icon, name, url, remove);
+    row.addEventListener('dragstart', (event) => {
+      if (!(event.target instanceof HTMLElement) || !event.target.closest('.drag-handle')) {
+        event.preventDefault();
+        return;
+      }
+      if (!event.dataTransfer) return;
+      row.classList.add('dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', site.id);
+    });
+    row.addEventListener('dragend', () => {
+      row.classList.remove('dragging');
+      list.querySelectorAll('.drag-over').forEach((node) => node.classList.remove('drag-over'));
+    });
+    row.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      row.classList.add('drag-over');
+    });
+    row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+    row.addEventListener('drop', (event) => {
+      event.preventDefault();
+      row.classList.remove('drag-over');
+      const draggedId = event.dataTransfer?.getData('text/plain');
+      const from = sites.findIndex((candidate) => candidate.id === draggedId);
+      const to = sites.findIndex((candidate) => candidate.id === site.id);
+      if (from < 0 || to < 0 || from === to) return;
+      const [moved] = sites.splice(from, 1);
+      if (!moved) return;
+      const rect = row.getBoundingClientRect();
+      const targetIndex = sites.findIndex((candidate) => candidate.id === site.id);
+      const insertAt = targetIndex + (event.clientY > rect.top + rect.height / 2 ? 1 : 0);
+      sites.splice(Math.max(0, Math.min(insertAt, sites.length)), 0, moved);
+      render();
+      void persist();
+    });
+
+    row.append(leading, name.wrapper, url.wrapper, remove, choices);
     list.append(row);
   }
 }
 
-document.getElementById('add')!.addEventListener('click', () => {
-  sites = [...sites, newSite()];
+function renderPreservingFocus(): void {
+  const active = document.activeElement;
+  const activeRow = active instanceof HTMLElement ? active.closest<HTMLElement>('.site') : null;
+  const activeSiteId = activeRow?.dataset.siteId;
+  const ariaLabel = active instanceof HTMLElement ? active.getAttribute('aria-label') : null;
+  const start = active instanceof HTMLInputElement ? active.selectionStart : null;
+  const end = active instanceof HTMLInputElement ? active.selectionEnd : null;
+  const openPickers = new Set(Array.from(list.querySelectorAll<HTMLDivElement>('.site'))
+    .filter((row) => !row.querySelector<HTMLDivElement>('.icon-choices')?.hidden)
+    .map((row) => row.dataset.siteId ?? ''));
   render();
-  (list.querySelector('.site:last-child input') as HTMLInputElement | null)?.focus();
+  updateFocusAndPickersAfterRender(activeSiteId, ariaLabel, start, end, openPickers);
+}
+
+document.getElementById('add')!.addEventListener('click', () => {
+  const site = newSite();
+  sites = [site, ...sites];
+  newSiteIds.add(site.id);
+  render();
+  list.querySelector<HTMLInputElement>('.site:first-child input[aria-label="Search URL"]')?.focus();
 });
 
 document.getElementById('reset')!.addEventListener('click', async () => {
-  if (!confirm('Replace your current list with the default sites?')) return;
+  if (!confirm('Remove all saved sites?')) return;
   sites = DEFAULT_SITES.map(newSite);
+  newSiteIds.clear();
   render();
   await persist();
 });
@@ -184,9 +487,7 @@ void (async () => {
   iconsToggle.checked = await getMenuIconsEnabled();
 })();
 
-// The background script fetches and caches icons asynchronously after permission is
-// granted; re-render once it's done so the preview picks up the real icons.
 onIconCacheChanged(async () => {
   iconCache = await loadIconCache();
-  render();
+  renderPreservingFocus();
 });

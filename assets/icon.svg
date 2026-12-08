@@ -1,13 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="EZLookup">
-  <defs>
-    <clipPath id="lens"><circle cx="56" cy="56" r="24" /></clipPath>
-  </defs>
-  <rect x="5" y="5" width="118" height="118" rx="24" fill="#18181B" />
-  <!-- Highlighter stroke seen through the lens: the text you selected. -->
-  <g clip-path="url(#lens)">
-    <rect x="24" y="48" width="64" height="15" fill="#E9A93B" transform="rotate(-8 56 56)" />
-  </g>
-  <!-- Magnifier: "look this up". -->
-  <circle cx="56" cy="56" r="29" fill="none" stroke="#FAFAFA" stroke-width="9" />
-  <line x1="78" y1="78" x2="99" y2="99" stroke="#FAFAFA" stroke-width="12" stroke-linecap="round" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="EZLookup">
+  <rect width="32" height="32" rx="7" fill="#17191e"/>
+  <circle cx="13.2" cy="13.2" r="8.1" fill="none" stroke="#f1f3f5" stroke-width="3"/>
+  <path d="m19.2 19.2 7.1 7.1" fill="none" stroke="#f1f3f5" stroke-width="3.6" stroke-linecap="round"/>
 </svg>

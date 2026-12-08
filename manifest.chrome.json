@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "EZLookup",
-  "version": "1.1.3",
-  "description": "Look up selected text on your favourite sites from the right-click menu.",
+  "version": "1.2.0",
+  "description": "Look up selected text on your favorite sites from the right-click menu.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

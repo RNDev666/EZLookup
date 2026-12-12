@@ -1,6 +1,42 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSearchUrl, isValidTemplate } from './url.ts';
+import { buildSearchUrl, isValidTemplate, normalizeNewUrl } from './url.ts';
+
+test('uses the sample value even when a familiar search key comes first', () => {
+  const url = 'https://x.test/find?q=images&term=EZLookup&lang=en&country=US&category=books%2Fnew#results';
+  const template = normalizeNewUrl(url);
+  assert.ok(template);
+  assert.equal(template, 'https://x.test/find?q=images&term=%s&lang=en&country=US&category=books%2Fnew#results');
+  assert.equal(buildSearchUrl(template, 'a & b'),
+    'https://x.test/find?q=images&term=a%20%26%20b&lang=en&country=US&category=books%2Fnew#results');
+});
+
+test('recognizes an encoded, lowercase path segment and keeps the search area', () => {
+  assert.equal(
+    normalizeNewUrl('https://x.test/images/%65zlookup?lang=en'),
+    'https://x.test/images/%s?lang=en',
+  );
+});
+
+test('clears common tracking and pagination on sample URLs', () => {
+  assert.equal(
+    normalizeNewUrl('https://x.test/images?term=EZLOOKUP&page=3&cursor=abc&utm_source=web&%6Fffset=20&lang=en'),
+    'https://x.test/images?term=%s&lang=en',
+  );
+  assert.equal(normalizeNewUrl('https://x.test/EZLookup?page=3'), 'https://x.test/%s');
+  assert.equal(normalizeNewUrl('https://x.test/EZLookup?page=images'), 'https://x.test/%s?page=images');
+});
+
+test('leaves manual templates intact', () => {
+  assert.equal(normalizeNewUrl(' https://x.test/?q=%s&page=2 '), 'https://x.test/?q=%s&page=2');
+});
+
+test('does not guess with missing or ambiguous sample terms', () => {
+  assert.equal(normalizeNewUrl('https://EZLookup.test/?EZLookup=prefixEZLookup#EZLookup'), null);
+  assert.equal(normalizeNewUrl('https://x.test/find/EZLookup?term=EZLookup'), null);
+  assert.equal(normalizeNewUrl('https://x.test/?term=EZLookup&term=ezlookup'), null);
+  assert.equal(normalizeNewUrl('file:///EZLookup'), null);
+});
 
 test('substitutes the placeholder', () => {
   assert.equal(

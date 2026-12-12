@@ -18,39 +18,41 @@ export function isValidTemplate(template: string): boolean {
   }
 }
 
-/** Normalizes a URL pasted into a new site row without disturbing other query parameters. */
-export function normalizeNewUrl(url: string): string {
+function decodeUrlPart(part: string): string {
+  try { return decodeURIComponent(part); } catch { return part; }
+}
+
+/** Creates a template from one sample term while preserving the site's search area. */
+export function normalizeNewUrl(input: string): string | null {
+  const url = input.trim();
+  if (!isValidTemplate(url)) return null;
   if (url.includes('%s')) return url;
 
-  const hashIndex = url.indexOf('#');
-  const base = hashIndex < 0 ? url : url.slice(0, hashIndex);
-  const fragment = hashIndex < 0 ? '' : url.slice(hashIndex);
-  const queryIndex = base.indexOf('?');
-  if (queryIndex < 0) return `${base}${base.endsWith('/') ? '' : '/'}%s${fragment}`;
+  // Work with the original URL text so retained values and separators keep their encoding.
+  const parts = /^(https?:\/\/[^/?#\\]+)([^?#]*)(?:\?([^#]*))?(#.*)?$/i.exec(url);
+  if (!parts) return null;
+  const [, origin, path = '', query, fragment = ''] = parts;
+  let matches = 0;
+  const isSample = (part: string) => decodeUrlPart(part).toLowerCase() === 'ezlookup';
+  const replaceSample = (part: string) => {
+    if (!isSample(part)) return part;
+    matches += 1;
+    return '%s';
+  };
 
-  const beforeQuery = base.slice(0, queryIndex);
-  const params = base.slice(queryIndex + 1).split('&');
-  const searchKeys = new Set([
-    'q', 'query', 'search', 'search_query', 'searchquery', 'searchstr', 'search_term',
-    'searchterm', 'term', 'text', 'phrase', 'keyword', 'keywords', 'find', 's', 'k', '_nkw',
-  ]);
-  const searchIndex = params.findIndex((param) => {
-    const equalsIndex = param.indexOf('=');
-    if (equalsIndex < 0) return false;
-    let key = param.slice(0, equalsIndex).replace(/\+/g, ' ');
-    try { key = decodeURIComponent(key); } catch { /* Keep the undecoded key. */ }
-    return searchKeys.has(key.toLowerCase());
-  });
-
-  if (searchIndex >= 0) {
-    const searchParam = params[searchIndex];
-    if (!searchParam) return url;
-    const equalsIndex = searchParam.indexOf('=');
-    params[searchIndex] = `${searchParam.slice(0, equalsIndex + 1)}%s`;
-    return `${beforeQuery}?${params.join('&')}${fragment}`;
+  const templatePath = path.split('/').map(replaceSample).join('/');
+  const params = [];
+  for (const param of query?.split('&') ?? []) {
+    const equals = param.indexOf('=');
+    const key = decodeUrlPart(equals < 0 ? param : param.slice(0, equals)).toLowerCase();
+    const value = equals < 0 ? '' : param.slice(equals + 1);
+    if (equals >= 0 && isSample(value)) {
+      params.push(param.slice(0, equals + 1) + replaceSample(value));
+    } else if (!/^(utm_.+|gclid|fbclid|msclkid|cursor|page_?token|next_?page_?token)$/.test(key)
+        && !(/^(page|offset)$/.test(key) && /^\d+$/.test(decodeUrlPart(value)))) {
+      params.push(param);
+    }
   }
-
-  const query = base.slice(queryIndex + 1);
-  const separator = query === '' || query.endsWith('&') ? '' : '&';
-  return `${base}${separator}q=%s${fragment}`;
+  if (matches !== 1) return null;
+  return origin + templatePath + (params.length ? `?${params.join('&')}` : '') + fragment;
 }

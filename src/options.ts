@@ -23,6 +23,7 @@ let sites: Site[] = [];
 let iconCache: Record<string, string[]> = {};
 const pendingIconOrigins: Record<string, string[]> = {};
 const newSiteIds = new Set<string>();
+const savingSiteIds = new Set<string>();
 const iconFetchRequests = new Set<string>();
 let persistQueue = Promise.resolve();
 let statusSequence = 0;
@@ -46,10 +47,13 @@ function showStatus(message: string) {
   }, 2250);
 }
 
-function persist(): Promise<void> {
-  const snapshot = sites.map((site) => ({ ...site }));
+function persist(newSiteId?: string): Promise<void> {
   persistQueue = persistQueue.then(async () => {
+    const snapshot = sites
+      .filter((site) => !newSiteIds.has(site.id) || site.id === newSiteId)
+      .map((site) => ({ ...site }));
     await saveSites(snapshot);
+    if (newSiteId) newSiteIds.delete(newSiteId);
     showStatus('Saved');
   }).catch(() => showStatus('Could not save settings'));
   return persistQueue;
@@ -243,7 +247,7 @@ function makeIconChoices(site: Site): HTMLDivElement {
     choice.addEventListener('click', () => {
       site.iconIndex = index;
       render();
-      void persist();
+      if (!newSiteIds.has(site.id)) void persist();
     });
     choices.append(choice);
   });
@@ -293,9 +297,22 @@ function render(): void {
   }
 
   for (const site of sites) {
+    const isNew = newSiteIds.has(site.id);
+    const isSaving = savingSiteIds.has(site.id);
     const row = document.createElement('div');
     row.className = 'site';
     row.dataset.siteId = site.id;
+
+    if (isNew) {
+      const note = document.createElement('p');
+      note.className = 'add-site-note';
+      note.id = `add-site-note-${site.id}`;
+      note.append('Search for ');
+      const sample = document.createElement('code');
+      sample.textContent = 'EZLookup';
+      note.append(sample, ' in the part of the site you want to use, then paste the results URL here. This entry will search that same part of the site.');
+      row.append(note);
+    }
 
     const leading = document.createElement('div');
     leading.className = 'leading';
@@ -314,10 +331,19 @@ function render(): void {
       choices.hidden = !choices.hidden;
       if (!choices.hidden) requestIconDiscovery(originOf(site.url));
     });
-    leading.append(drag, icon);
+    if (!isNew) leading.append(drag);
+    leading.append(icon);
 
     const name = field('Site name', site.name, 'IMDb');
-    const url = field('Search URL', site.url, 'https://www.imdb.com/find/?q=%s');
+    const url = field('Search URL', site.url, isNew
+      ? 'https://www.imdb.com/find/?q=EZLookup'
+      : 'https://www.imdb.com/find/?q=%s');
+    name.input.disabled = isSaving;
+    url.input.disabled = isSaving;
+    url.error.id = `search-url-error-${site.id}`;
+    url.input.setAttribute('aria-describedby', isNew
+      ? `add-site-note-${site.id} ${url.error.id}`
+      : url.error.id);
     const refreshIcon = () => {
       const nextIcon = makeIcon(site);
       icon.replaceChildren(...Array.from(nextIcon.childNodes));
@@ -334,11 +360,20 @@ function render(): void {
       icon.setAttribute('aria-label', `Choose icon for ${suggested}`);
       icon.title = `Choose favicon for ${suggested}`;
     };
-    const updateUrlValidation = () => {
-      const invalid = url.input.value !== '' && !isValidTemplate(url.input.value);
-      url.error.textContent = invalid ? 'Needs to be a full http(s) URL.' : '';
-      url.input.setAttribute('aria-invalid', String(invalid));
+    const updateUrlValidation = (required = false) => {
+      const value = url.input.value.trim();
+      let message = '';
+      if (required && !value) {
+        message = 'Enter a search URL.';
+      } else if (value && !isValidTemplate(isNew ? value : url.input.value)) {
+        message = 'Needs to be a full http(s) URL.';
+      } else if (value && isNew && normalizeNewUrl(value) === null) {
+        message = 'Paste a results URL containing EZLookup once, or put %s where the search term belongs.';
+      }
+      url.error.textContent = message;
+      url.input.setAttribute('aria-invalid', String(Boolean(message)));
     };
+    updateUrlValidation();
 
     name.input.addEventListener('input', (event) => {
       site.name = (event.target as HTMLInputElement).value;
@@ -346,42 +381,30 @@ function render(): void {
       icon.setAttribute('aria-label', `Choose icon for ${site.name || 'site'}`);
       icon.title = `Choose favicon for ${site.name || 'site'}`;
       if (!candidatesFor(site).length) icon.textContent = (site.name.trim()[0] ?? '?').toUpperCase();
-      void persist();
+      if (!isNew) void persist();
     });
 
     url.input.addEventListener('input', (event) => {
-      site.url = (event.target as HTMLInputElement).value;
+      const value = url.input.value;
+      const pastedTemplate = isNew && (event as InputEvent).inputType === 'insertFromPaste'
+        ? normalizeNewUrl(value)
+        : null;
+      site.url = pastedTemplate ?? value;
+      if (pastedTemplate !== null) url.input.value = pastedTemplate;
       updateUrlValidation();
       suggestNameForNewEntry();
       refreshIcon();
-      void persist();
-    });
-
-    url.input.addEventListener('paste', (event) => {
-      if (!newSiteIds.has(site.id)) return;
-      const pasted = event.clipboardData?.getData('text/plain')?.trim();
-      if (pasted) requestIconDiscovery(originOf(normalizeNewUrl(pasted)));
-      setTimeout(() => {
-        if (!newSiteIds.has(site.id) || !url.input.value) return;
-        site.url = normalizeNewUrl(url.input.value.trim());
-        url.input.value = site.url;
-        updateUrlValidation();
-        suggestNameForNewEntry();
-        refreshIcon();
-        void persist();
-      }, 0);
+      if (!isNew) void persist();
     });
 
     url.input.addEventListener('blur', () => {
-      if (!newSiteIds.has(site.id) || !site.url) return;
-      site.url = normalizeNewUrl(site.url.trim());
-      url.input.value = site.url;
+      if (!isNew) return;
+      const template = normalizeNewUrl(url.input.value);
+      if (template === null) return;
+      site.url = url.input.value = template;
       suggestNameForNewEntry();
       updateUrlValidation();
-      requestIconDiscovery(originOf(site.url));
-      newSiteIds.delete(site.id);
-      render();
-      void persist();
+      refreshIcon();
     });
 
     const remove = document.createElement('button');
@@ -389,12 +412,13 @@ function render(): void {
     remove.className = 'remove';
     remove.textContent = '✕';
     remove.title = `Remove ${site.name || 'site'}`;
-    remove.setAttribute('aria-label', `Remove ${site.name || 'site'}`);
+    remove.disabled = isSaving;
+    remove.setAttribute('aria-label', isNew ? 'Discard new site' : `Remove ${site.name || 'site'}`);
     remove.addEventListener('click', () => {
       sites = sites.filter((candidate) => candidate.id !== site.id);
       newSiteIds.delete(site.id);
       render();
-      void persist();
+      if (!isNew) void persist();
     });
 
     row.addEventListener('dragstart', (event) => {
@@ -412,11 +436,13 @@ function render(): void {
       list.querySelectorAll('.drag-over').forEach((node) => node.classList.remove('drag-over'));
     });
     row.addEventListener('dragover', (event) => {
+      if (isNew) return;
       event.preventDefault();
       row.classList.add('drag-over');
     });
     row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
     row.addEventListener('drop', (event) => {
+      if (isNew) return;
       event.preventDefault();
       row.classList.remove('drag-over');
       const draggedId = event.dataTransfer?.getData('text/plain');
@@ -434,6 +460,32 @@ function render(): void {
     });
 
     row.append(leading, name.wrapper, url.wrapper, remove, choices);
+    if (isNew) {
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.className = 'primary save-site';
+      save.textContent = 'Save site';
+      save.setAttribute('aria-label', 'Save site');
+      save.disabled = isSaving;
+      save.addEventListener('click', async () => {
+        const template = normalizeNewUrl(url.input.value);
+        if (template === null) {
+          updateUrlValidation(true);
+          url.input.focus();
+          return;
+        }
+
+        site.url = url.input.value = template;
+        suggestNameForNewEntry();
+        savingSiteIds.add(site.id);
+        save.disabled = name.input.disabled = url.input.disabled = remove.disabled = true;
+        requestIconDiscovery(originOf(template));
+        await persist(site.id);
+        savingSiteIds.delete(site.id);
+        renderPreservingFocus();
+      });
+      row.append(save);
+    }
     list.append(row);
   }
 }

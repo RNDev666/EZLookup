@@ -37,13 +37,6 @@
       main { max-width: 720px; margin: 0 auto; }
       h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.01em; }
       .sub { margin: 0 0 28px; color: var(--muted); font-size: 14px; }
-      .sub code {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        padding: 1px 5px;
-        font-size: 12.5px;
-      }
       #sites { display: flex; flex-direction: column; gap: 10px; }
       .site {
         display: grid;
@@ -56,6 +49,13 @@
         padding: 12px;
       }
       .leading { display: flex; align-items: flex-start; gap: 8px; }
+      .add-site-note {
+        grid-column: 1 / -1;
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .save-site { grid-column: 1 / -1; justify-self: end; }
       input {
         width: 100%;
         padding: 8px 10px;
@@ -179,8 +179,7 @@
     <main>
       <h1>EZLookup</h1>
       <p class="sub">
-        Select text on any page, right-click, and pick a site. Use <code>%s</code> in the URL
-        where the selected text should go.
+        Select text on any page, right-click, and pick a site.
       </p>
       <div class="actions">
         <button id="add" class="primary" type="button">Add site</button>
